@@ -1,6 +1,9 @@
 import re
+from collections import Counter
 from urllib.parse import urlparse, parse_qs
 
+import pandas as pd
+import plotly.express as px
 import requests
 import streamlit as st
 
@@ -144,6 +147,26 @@ def fetch_comments(video_id: str, api_key: str, max_results: int = 100):
 
 
 # ---------------------------------------------------------
+# 댓글 전체에서 단어를 뽑아 자주 나온 단어 상위 20개를 세는 함수
+# 한 글자짜리 단어(예: "그", "a")는 의미가 약해서 제외합니다.
+# ---------------------------------------------------------
+def count_top_words(comments, top_n: int = 20):
+    # 모든 댓글 텍스트를 하나로 합칩니다.
+    all_text = " ".join(c["댓글"] for c in comments)
+
+    # \w+ 는 한글, 영어, 숫자, 밑줄을 포함한 "단어"를 찾아줍니다.
+    # (문장부호, 이모지, 공백 등은 자동으로 걸러집니다)
+    words = re.findall(r"\w+", all_text)
+
+    # 한 글자짜리 단어는 제외
+    words = [w for w in words if len(w) > 1]
+
+    # 가장 많이 나온 단어 top_n개를 (단어, 개수) 형태로 반환
+    counter = Counter(words)
+    return counter.most_common(top_n)
+
+
+# ---------------------------------------------------------
 # 실제 동작 부분
 # ---------------------------------------------------------
 video_id = extract_video_id(video_url)
@@ -171,3 +194,35 @@ else:
 
             # 댓글 목록을 표로 표시
             st.dataframe(comments_sorted, use_container_width=True)
+
+            # -------------------------------------------------
+            # 자주 나온 단어 상위 20개를 가로 막대그래프로 표시
+            # -------------------------------------------------
+            top_words = count_top_words(comments_sorted, top_n=20)
+
+            if top_words:
+                st.subheader("자주 나온 단어 TOP 20")
+
+                # 데이터프레임으로 변환
+                word_df = pd.DataFrame(top_words, columns=["단어", "횟수"])
+
+                # 그래프에서 가장 많이 나온 단어가 "위"에 오도록
+                # 오름차순으로 정렬해 둡니다.
+                # (plotly 가로 막대그래프는 마지막 항목이 맨 위에 그려집니다)
+                word_df = word_df.sort_values("횟수", ascending=True)
+
+                fig = px.bar(
+                    word_df,
+                    x="횟수",
+                    y="단어",
+                    orientation="h",
+                    text="횟수",
+                )
+                fig.update_layout(
+                    yaxis_title=None,
+                    xaxis_title="언급 횟수",
+                )
+
+                st.plotly_chart(fig, use_container_width=True)
+            else:
+                st.info("단어를 분석할 댓글 내용이 없어요.")
